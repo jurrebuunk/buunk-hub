@@ -152,8 +152,8 @@ export function Home({
         </div>
         <ul className="hub-page-cards" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {pages.map((p) => (
-            <li key={p.id} style={{ display: "flex", minWidth: 0 }}>
-              <Link href={`/pages/${p.id}`} className="hub-page-card" aria-label={m.openPage(p.title)} style={{ flex: 1, minWidth: 0 }}>
+            <li key={p.id} style={{ position: "relative", display: "flex", minWidth: 0 }}>
+              <Link href={`/pages/${p.id}`} className="hub-page-card has-external" aria-label={m.openPage(p.title)} style={{ flex: 1, minWidth: 0 }}>
                 <span className="hub-page-card-icon" aria-hidden="true">
                   <PageIcon page={p} size={20} />
                 </span>
@@ -165,8 +165,19 @@ export function Home({
                     {host(p.url)}
                   </span>
                 </span>
-                <Icon name={p.refused ? "open_in_new" : "arrow_forward"} size={16} aria-hidden="true" />
               </Link>
+              {/* A sibling, not inside the card: links can't nest. Straight to
+                  the site itself, in a new tab. */}
+              <a
+                className="hub-page-card-external"
+                href={p.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={m.openPageNewTab(p.title)}
+                title={m.openInNewTab}
+              >
+                <Icon name="open_in_new" size={16} />
+              </a>
             </li>
           ))}
           <li style={{ display: "flex", minWidth: 0 }}>
@@ -198,6 +209,8 @@ function AppCard({ app, reach, m }: { app: App; reach: Reach; m: Messages }) {
     return (
       <a
         href={app.url}
+        target="_blank"
+        rel="noopener noreferrer"
         aria-label={m.openApp(app.name)}
         style={{
           ...card,

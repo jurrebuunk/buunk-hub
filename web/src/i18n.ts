@@ -86,6 +86,7 @@ const en = {
   yourPages: "Your pages",
   pageCount: (n: number) => (n === 1 ? "1 page" : `${n} pages`),
   openPage: (t: string) => `Open ${t}`,
+  openPageNewTab: (t: string) => `Open ${t} in a new tab`,
   you: "You",
   settings: "Settings",
   startPage: "Start page",
@@ -161,7 +162,7 @@ const en = {
   public: "Public",
   internalOverWarp: "Internal, over WARP",
   open: "Open",
-  openApp: (name: string) => `Open ${name}`,
+  openApp: (name: string) => `Open ${name} in a new tab`,
   connectWarp: "Connect WARP",
 
   warpTitle: "Cloudflare WARP",
@@ -298,6 +299,7 @@ const nl: Messages = {
   yourPages: "Je pagina's",
   pageCount: (n) => (n === 1 ? "1 pagina" : `${n} pagina's`),
   openPage: (t) => `${t} openen`,
+  openPageNewTab: (t) => `${t} in een nieuw tabblad openen`,
   you: "Jij",
   settings: "Instellingen",
   startPage: "Startpagina",
@@ -373,7 +375,7 @@ const nl: Messages = {
   public: "Openbaar",
   internalOverWarp: "Intern, via WARP",
   open: "Openen",
-  openApp: (name) => `${name} openen`,
+  openApp: (name) => `${name} in een nieuw tabblad openen`,
   connectWarp: "WARP verbinden",
 
   warpTitle: "Cloudflare WARP",

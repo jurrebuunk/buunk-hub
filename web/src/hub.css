@@ -272,6 +272,26 @@
   border: 1px solid var(--fw-border);
   color: var(--fw-heading);
 }
+/* Room on the right for the open-in-a-new-tab button laid over the card. */
+.hub-page-card.has-external {
+  padding-right: 56px;
+}
+.hub-page-card-external {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: grid;
+  place-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--fw-r-sm);
+  color: var(--fw-muted);
+}
+.hub-page-card-external:hover {
+  background: var(--fw-surface);
+  color: var(--fw-heading);
+}
 .hub-page-card-text {
   flex: 1;
   min-width: 0;
