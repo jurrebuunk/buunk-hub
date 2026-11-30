@@ -26,6 +26,17 @@ apps:
     roles: [cypht/cypht-user]
     internal: true
 
+  # Subscription AI gateway (hgd1-bifrost): shared admin dashboard over WARP.
+  - id: bifrost
+    name: Bifrost
+    url: https://bifrost.buunk.org
+    icon: model_training
+    description:
+      en: Claude and Codex through one API.
+      nl: Claude en Codex via één API.
+    roles: [bifrost/bifrost-admin]
+    internal: true
+
   # The test app for internal access (hgd1-k8s platform/whoami). Everyone
   # who may connect WARP sees it.
   - id: whoami

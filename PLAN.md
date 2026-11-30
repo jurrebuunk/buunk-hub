@@ -179,4 +179,6 @@ Made up front so work can start; change one here first if it turns out wrong.
   [hgd1-cloudreve#2](https://github.com/jurrebuunk/hgd1-cloudreve/issues/2)
   (image `4.19.1-oidc.2`): the picture becomes the avatar at each sign-in,
   and Cloudreve's avatar URL redirects to it.
-- More apps in the catalogue as they are published.
+- More apps in the catalogue as they are published. Bifrost is listed with
+  `internal: true` and role `bifrost/bifrost-admin`; reachability and provider
+  sign-in are checked separately from the catalogue's Go validation.
