@@ -37,6 +37,18 @@ apps:
     roles: [bifrost/bifrost-admin]
     internal: true
 
+  # Brainstem (deploy/ in jurrebuunk/brainstem): the decision runtime and its
+  # Web UI over WARP. Its Keycloak roles map to Brainstem roles.
+  - id: brainstem
+    name: Brainstem
+    url: https://brainstem.buunk.org
+    icon: neurology
+    description:
+      en: Watches systems and wakes you only when it matters.
+      nl: Bewaakt systemen en waarschuwt alleen als het ertoe doet.
+    roles: [brainstem/brainstem-admin, brainstem/brainstem-operator, brainstem/brainstem-viewer]
+    internal: true
+
   # The test app for internal access (hgd1-k8s platform/whoami). Everyone
   # who may connect WARP sees it.
   - id: whoami
