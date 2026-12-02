@@ -48,15 +48,3 @@ apps:
       nl: Bewaakt systemen en waarschuwt alleen als het ertoe doet.
     roles: [brainstem/brainstem-admin, brainstem/brainstem-operator, brainstem/brainstem-viewer]
     internal: true
-
-  # The test app for internal access (hgd1-k8s platform/whoami). Everyone
-  # who may connect WARP sees it.
-  - id: whoami
-    name: whoami
-    url: https://whoami.buunk.org
-    icon: badge
-    description:
-      en: Shows what the cluster sees of your request.
-      nl: Laat zien wat het cluster van je verzoek ziet.
-    roles: [cloudflare-zero-trust/warp]
-    internal: true
