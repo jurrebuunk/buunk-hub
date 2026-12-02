@@ -176,6 +176,12 @@
 .hub-nav-row {
   position: relative;
 }
+/* The row with its menu open sits above the rows after it, which would
+   otherwise paint over the menu that hangs down from it. Same on Home. */
+.hub-nav-row:has([aria-expanded="true"]),
+.hub-page-cards > li:has([aria-expanded="true"]) {
+  z-index: 10;
+}
 .hub-nav-row > .fw-nav-item {
   padding-right: 36px;
 }
@@ -185,6 +191,11 @@
   right: 4px;
   transform: translateY(-50%);
   opacity: 0;
+}
+/* Narrower than flatwork's 240px menu: it opens leftwards from the ⋯ and
+   must stay inside the sidebar, which clips what sticks out. */
+.hub-nav-more .fw-menu {
+  width: 200px;
 }
 .hub-nav-row:hover .hub-nav-more,
 .hub-nav-row:focus-within .hub-nav-more,
