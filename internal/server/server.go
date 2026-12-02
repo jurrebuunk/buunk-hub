@@ -37,7 +37,8 @@ type Favicons interface {
 type Deps struct {
 	Auth     Auth
 	Apps     []catalogue.App
-	Icons    Favicons
+	Icons    Favicons // people's links and pages: public addresses only
+	AppIcons Favicons // the catalogue's apps (nil: Icons)
 	Pictures Pictures
 	Links    Links
 	Pages    Pages
@@ -71,7 +72,11 @@ func New(d Deps) http.Handler {
 
 	mux.Handle("GET /api/me", a.Require(http.HandlerFunc(me)))
 	mux.Handle("GET /api/apps", a.Require(appsHandler(d.Apps)))
-	mux.Handle("GET /api/apps/{id}/favicon", a.Require(faviconHandler(d.Apps, d.Icons)))
+	appIcons := d.AppIcons
+	if appIcons == nil {
+		appIcons = d.Icons
+	}
+	mux.Handle("GET /api/apps/{id}/favicon", a.Require(faviconHandler(d.Apps, appIcons)))
 	api := &api{pictures: d.Pictures, links: d.Links, icons: d.Icons, log: d.Log}
 	mux.Handle("POST /api/me/picture", a.Require(http.HandlerFunc(api.uploadPicture)))
 	mux.Handle("DELETE /api/me/picture", a.Require(http.HandlerFunc(api.removePicture)))

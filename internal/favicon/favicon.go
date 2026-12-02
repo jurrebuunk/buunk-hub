@@ -65,6 +65,22 @@ func NewCache(log *slog.Logger) *Cache {
 	}
 }
 
+// NewAppCache is NewCache for the catalogue's apps: their hosts come from
+// the hub's own configuration, so they may be at a private address (WARP
+// apps resolve to the internal Traefik in the cluster). People's links and
+// pages keep NewCache, public addresses only.
+func NewAppCache(log *slog.Logger, sites []string) *Cache {
+	c := NewCache(log)
+	var hosts []string
+	for _, s := range sites {
+		if u, err := url.Parse(s); err == nil && u.Hostname() != "" {
+			hosts = append(hosts, u.Hostname())
+		}
+	}
+	c.Client = safenet.ClientTrusting(5*time.Second, hosts)
+	return c
+}
+
 // maxEntries bounds the memory the icons take; people's links add sites.
 const maxEntries = 1000
 

@@ -5,11 +5,13 @@
 package safenet
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -31,6 +33,29 @@ func Client(timeout time.Duration) *http.Client {
 			return nil
 		},
 	}
+}
+
+// ClientTrusting is Client, except that the hosts named in trusted may also
+// be at a private address. It's for addresses from the hub's own
+// configuration, not from people: the catalogue's WARP-only apps resolve in
+// the cluster to the internal Traefik. The check is on the name being
+// dialled, so a redirect to any other name is public-only again.
+func ClientTrusting(timeout time.Duration, trusted []string) *http.Client {
+	c := Client(timeout)
+	hosts := map[string]bool{}
+	for _, h := range trusted {
+		hosts[strings.ToLower(h)] = true
+	}
+	plain := &net.Dialer{Timeout: timeout}
+	public := c.Transport.(*http.Transport).DialContext
+	c.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(address)
+		if err == nil && hosts[strings.ToLower(host)] {
+			return plain.DialContext(ctx, network, address)
+		}
+		return public(ctx, network, address)
+	}
+	return c
 }
 
 // PublicOnly refuses connections to anything but public addresses. It is

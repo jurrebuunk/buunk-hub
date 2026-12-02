@@ -73,9 +73,10 @@ func run(log *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: server.New(server.Deps{
-			Auth:  a,
-			Apps:  apps,
-			Icons: favicon.NewCache(log),
+			Auth:     a,
+			Apps:     apps,
+			Icons:    favicon.NewCache(log),
+			AppIcons: favicon.NewAppCache(log, appURLs(apps)),
 			Pictures: &picture.Service{
 				Objects:   objects.New(cfg.S3Endpoint, cfg.S3Bucket, cfg.S3AccessKey, cfg.S3SecretKey),
 				Keycloak:  kc,
@@ -112,4 +113,14 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// appURLs are the catalogue's sites, whose icons the hub may fetch from
+// inside the cluster.
+func appURLs(apps []catalogue.App) []string {
+	urls := make([]string, 0, len(apps))
+	for _, a := range apps {
+		urls = append(urls, a.URL)
+	}
+	return urls
 }
