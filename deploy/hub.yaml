@@ -25,7 +25,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: hub
-          image: ghcr.io/jurrebuunk/buunk-hub:0.8.1@sha256:d2ca8be268dc0b3ff73aa90cf2aa11b846d4882ad426c116a2127bd20e04ef21
+          image: ghcr.io/jurrebuunk/buunk-hub:0.8.2@sha256:a5da73f287443f32032e93ab96fb433bf9e60dcc87d712275d8d9b91a9e84d0e
           ports: [{ name: http, containerPort: 8080 }]
           env:
             - { name: HUB_PUBLIC_URL, value: https://hub.buunk.org }
