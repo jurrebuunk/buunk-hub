@@ -21,9 +21,9 @@ type Pages interface {
 	Reorder(ctx context.Context, sub string, ids []int64) error
 }
 
-// Framing says which header stops a site from being framed ("" if none).
+// Framing asks a site whether it answers and lets the hub frame it.
 type Framing interface {
-	Check(ctx context.Context, address string) string
+	Inspect(ctx context.Context, address string) pages.Site
 }
 
 type pagesAPI struct {
@@ -61,28 +61,42 @@ func (a *pagesAPI) get(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// input reads and cleans {title, url}; false when it answered already.
-func (a *pagesAPI) input(w http.ResponseWriter, r *http.Request) (string, string, bool) {
-	var in linkInput
+// pageInput is a new or edited page: a link plus where it opens.
+type pageInput struct {
+	linkInput
+	NewTab bool `json:"newTab"`
+}
+
+// input reads and cleans {title, url, newTab}; false when it answered
+// already.
+func (a *pagesAPI) input(w http.ResponseWriter, r *http.Request) (pageInput, bool) {
+	var in pageInput
 	if readJSON(r, &in) != nil {
 		apiError(w, http.StatusBadRequest, "bad-request")
-		return "", "", false
+		return in, false
 	}
 	title, address, err := pages.Clean(in.Title, in.URL, a.hub)
 	if err != nil {
 		apiError(w, http.StatusUnprocessableEntity, "invalid-page")
-		return "", "", false
+		return in, false
 	}
-	return title, address, true
+	in.Title, in.URL = title, address
+	return in, true
 }
 
 func (a *pagesAPI) add(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.FromContext(r.Context())
-	title, address, ok := a.input(w, r)
+	in, ok := a.input(w, r)
 	if !ok {
 		return
 	}
-	p := pages.Page{Title: title, URL: address, Refused: a.framing.Check(r.Context(), address)}
+	site := a.framing.Inspect(r.Context(), in.URL)
+	if site.Status == pages.SiteUnreachable {
+		apiError(w, http.StatusUnprocessableEntity, "unreachable")
+		return
+	}
+	// A site that refuses framing can only open in a new tab.
+	p := pages.Page{Title: in.Title, URL: in.URL, Refused: site.Refused, NewTab: in.NewTab || site.Refused != ""}
 	p, err := a.pages.Add(r.Context(), id.User.Sub, p)
 	if errors.Is(err, pages.ErrTooMany) {
 		apiError(w, http.StatusUnprocessableEntity, "too-many-pages")
@@ -97,8 +111,8 @@ func (a *pagesAPI) add(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, p)
 }
 
-// update renames a page or changes its address; a new address is checked
-// for framing again.
+// update changes a page's title, address or where it opens; a new address
+// is checked for framing again.
 func (a *pagesAPI) update(w http.ResponseWriter, r *http.Request) {
 	id, _ := auth.FromContext(r.Context())
 	n, ok := linkID(r)
@@ -106,7 +120,7 @@ func (a *pagesAPI) update(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "bad-request")
 		return
 	}
-	title, address, ok := a.input(w, r)
+	in, ok := a.input(w, r)
 	if !ok {
 		return
 	}
@@ -119,10 +133,15 @@ func (a *pagesAPI) update(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, "get page", err)
 		return
 	}
-	if address != p.URL {
-		p.Refused = a.framing.Check(r.Context(), address)
+	if in.URL != p.URL {
+		site := a.framing.Inspect(r.Context(), in.URL)
+		if site.Status == pages.SiteUnreachable {
+			apiError(w, http.StatusUnprocessableEntity, "unreachable")
+			return
+		}
+		p.Refused = site.Refused
 	}
-	p.Title, p.URL = title, address
+	p.Title, p.URL, p.NewTab = in.Title, in.URL, in.NewTab || p.Refused != ""
 	switch err := a.pages.Update(r.Context(), id.User.Sub, p); {
 	case errors.Is(err, pages.ErrNotFound):
 		apiError(w, http.StatusNotFound, "not-found")
@@ -131,6 +150,24 @@ func (a *pagesAPI) update(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, p)
 	}
+}
+
+// check asks a site before it's saved, so the New page dialog can say
+// whether it answers and may show inside the hub: {url} → pages.Site.
+func (a *pagesAPI) check(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		URL string `json:"url"`
+	}
+	if readJSON(r, &in) != nil {
+		apiError(w, http.StatusBadRequest, "bad-request")
+		return
+	}
+	address, err := pages.CleanAddress(in.URL, a.hub)
+	if err != nil {
+		apiError(w, http.StatusUnprocessableEntity, "invalid-page")
+		return
+	}
+	writeJSON(w, a.framing.Inspect(r.Context(), address))
 }
 
 func (a *pagesAPI) delete(w http.ResponseWriter, r *http.Request) {

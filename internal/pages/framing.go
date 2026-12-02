@@ -2,6 +2,7 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -12,9 +13,9 @@ import (
 	"github.com/jurrebuunk/buunk-hub/internal/safenet"
 )
 
-// Framing asks a site, when a page is saved, whether it lets the hub frame
-// it. Many sites don't; the page then becomes a link card instead of an
-// empty frame.
+// Framing asks a site, when a page is checked or saved, whether it answers
+// and whether it lets the hub frame it. Many sites don't; the page then
+// opens in a new tab instead of showing an empty frame.
 type Framing struct {
 	Client *http.Client
 	Hub    *url.URL // the origin that frames: https://hub.buunk.org
@@ -26,26 +27,41 @@ func NewFraming(hub *url.URL, log *slog.Logger) *Framing {
 	return &Framing{Client: safenet.Client(5 * time.Second), Hub: hub, Log: log}
 }
 
-// Check returns the header that refuses framing, or "" when the hub may
-// frame the site. A site the hub can't reach (only on WARP, say, or down)
-// is embedded anyway: the person's browser may well reach it, and the
-// page has an "open in a new tab" button either way.
-func (f *Framing) Check(ctx context.Context, address string) string {
+// What a check found at an address.
+const (
+	SiteOK          = "ok"          // it answered
+	SiteUnreachable = "unreachable" // no such name, or no answer: not saved
+	SitePrivate     = "private"     // a private address (a WARP app, say): not asked, allowed
+)
+
+// Site is what the hub found at an address.
+type Site struct {
+	Status string `json:"status"`
+	// Refused is the header that stops the site from being framed, or "".
+	Refused string `json:"refused"`
+}
+
+// Inspect asks the site at address, as the frame would see it (after
+// redirects). The hub may not ask private addresses, so those are allowed
+// unchecked: a person on WARP reaches them where the hub can't look.
+func (f *Framing) Inspect(ctx context.Context, address string) Site {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return ""
+		return Site{Status: SiteUnreachable}
 	}
 	req.Header.Set("User-Agent", "buunk-hub (framing check)")
 	resp, err := f.Client.Do(req)
+	if errors.Is(err, safenet.ErrNotPublic) {
+		return Site{Status: SitePrivate}
+	}
 	if err != nil {
 		f.Log.Info("framing check: no answer", "site", address, "err", err)
-		return ""
+		return Site{Status: SiteUnreachable}
 	}
 	// Only the headers count; read a little so the connection can be reused.
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	resp.Body.Close()
-	// After redirects, as the browser's frame would see it.
-	return Refusal(resp.Header, f.Hub)
+	return Site{Status: SiteOK, Refused: Refusal(resp.Header, f.Hub)}
 }
 
 // Refusal reads the response headers as a browser would when framing the

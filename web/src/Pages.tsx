@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   Affix,
   Alert,
@@ -9,10 +9,13 @@ import {
   EmptyState,
   Field,
   Icon,
+  type IconName,
   Input,
   InputGroup,
   MenuItem,
   MenuSeparator,
+  Radio,
+  Spinner,
 } from "@flatwork-ui/react";
 import { ApiError, send, type HubPage } from "./api";
 import type { Messages } from "./i18n";
@@ -54,33 +57,102 @@ export function PageIcon({ page, size = 20 }: { page: HubPage; size?: number }) 
 /** The address without https://, for the field that has it as an affix. */
 const bare = (url: string) => url.replace(/^https:\/\//i, "");
 
-type Mode = "new" | "rename" | "address";
+/** What the server found at an address (POST /api/pages/check). */
+interface Site {
+  status: "ok" | "unreachable" | "private";
+  refused: string;
+}
 
-/** New page, rename, or change address: one form, the fields it needs. */
+type Check = { state: "idle" } | { state: "checking" } | { state: "invalid" } | { state: "done"; site: Site };
+
+/** Checks the address as it's typed, once typing pauses: whether the site
+ *  answers and may show inside the hub. An unchanged address of a page
+ *  being edited isn't asked again. */
+function useSiteCheck(url: string, page?: HubPage): Check {
+  const [check, setCheck] = useState<Check>({ state: "idle" });
+  useEffect(() => {
+    const address = url.trim();
+    if (!address) {
+      setCheck({ state: "idle" });
+      return;
+    }
+    if (page && "https://" + address === page.url) {
+      setCheck({ state: "done", site: { status: "ok", refused: page.refused } });
+      return;
+    }
+    setCheck({ state: "checking" });
+    let current = true;
+    const timer = setTimeout(async () => {
+      try {
+        const site = await send<Site>("POST", "/api/pages/check", { url: "https://" + address });
+        if (current) setCheck({ state: "done", site });
+      } catch {
+        if (current) setCheck({ state: "invalid" });
+      }
+    }, 600);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [url, page]);
+  return check;
+}
+
+/** One line under the address: what the check found. */
+function SiteStatus({ m, check }: { m: Messages; check: Check }) {
+  if (check.state === "idle") return null;
+  const [icon, text, tone]: [IconName | "", string, string] =
+    check.state === "checking"
+      ? ["", m.siteChecking, "muted"]
+      : check.state === "invalid"
+        ? ["error", m.siteInvalid, "error"]
+        : check.site.status === "unreachable"
+          ? ["error", m.siteUnreachable, "error"]
+          : check.site.status === "private"
+            ? ["lock", m.sitePrivate, "muted"]
+            : check.site.refused
+              ? ["block", m.siteRefused, "muted"]
+              : ["check_circle", m.siteEmbeddable, "success"];
+  return (
+    <p role="status" className={`hub-site-status is-${tone}`}>
+      {icon ? <Icon name={icon} size={16} aria-hidden="true" /> : <Spinner />}
+      <span>{text}</span>
+    </p>
+  );
+}
+
+/** New page or edit one: title, address and where it opens, one form. */
 export function PageDialog({
   m,
-  mode,
   page,
   onClose,
   onSaved,
 }: {
   m: Messages;
-  mode: Mode;
+  /** The page to edit; none for a new one. */
   page?: HubPage;
   onClose: () => void;
   onSaved: (p: HubPage) => void;
 }) {
   const [title, setTitle] = useState(page?.title ?? "");
   const [url, setUrl] = useState(page ? bare(page.url) : "");
+  const [newTab, setNewTab] = useState(page?.newTab ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const check = useSiteCheck(url, page);
+  const site = check.state === "done" ? check.site : undefined;
+  // A site that refuses framing can only open in a new tab.
+  const refused = !!site?.refused;
+  const opensInTab = newTab || refused;
+  const canSave = !!title.trim() && !!site && site.status !== "unreachable";
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (!canSave) return;
     setBusy(true);
     setError(undefined);
     try {
-      const body = { title, url: url.includes("://") ? url : "https://" + url };
+      const body = { title, url: url.includes("://") ? url : "https://" + url, newTab: opensInTab };
       const saved = page
         ? await send<HubPage>("PUT", `/api/pages/${page.id}`, body)
         : await send<HubPage>("POST", "/api/pages", body);
@@ -91,93 +163,106 @@ export function PageDialog({
     }
   }
 
-  const heading = mode === "new" ? m.newPage : mode === "rename" ? m.renamePage : m.changeAddress;
-  const sub = mode === "new" ? m.newPageSub : mode === "address" ? m.changeAddressSub : undefined;
-  // A new address is checked on the server, which can take a few seconds.
-  const checking = busy && mode !== "rename";
-
   return (
     <Dialog
       open
       onClose={onClose}
-      title={heading}
-      subtitle={sub}
+      title={page ? m.editPage : m.newPage}
+      subtitle={page ? m.editPageSub : m.newPageSub}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             {m.cancel}
           </Button>
-          <Button type="submit" form="page-form" variant="primary" loading={busy}>
-            {checking ? m.checkingSite : mode === "new" ? m.createPage : m.save}
+          <Button type="submit" form="page-form" variant="primary" loading={busy} disabled={!canSave}>
+            {page ? m.save : m.createPage}
           </Button>
         </>
       }
     >
       <form id="page-form" onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-        {mode !== "address" && (
-          <Field label={m.pageTitle} id="page-title">
-            <Input
-              id="page-title"
-              required
-              maxLength={80}
-              autoFocus
-              value={title}
-              placeholder={m.pageTitlePlaceholder}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </Field>
-        )}
-        {mode !== "rename" && (
-          <Field label={m.pageAddress} id="page-url" help={m.pageAddressHelp}>
+        <Field label={m.pageTitle} id="page-title">
+          <Input
+            id="page-title"
+            required
+            maxLength={80}
+            autoFocus
+            value={title}
+            placeholder={m.pageTitlePlaceholder}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </Field>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <Field label={m.pageAddress} id="page-url">
             <InputGroup>
               <Affix boxed>https://</Affix>
               <Input
                 id="page-url"
                 mono
                 required
-                autoFocus={mode === "address"}
                 inputMode="url"
                 value={url}
                 placeholder={m.pageAddressPlaceholder}
+                aria-describedby="page-url-status"
                 // Pasting a whole address works too: the field has https:// already.
                 onChange={(e) => setUrl(bare(e.target.value))}
               />
             </InputGroup>
           </Field>
-        )}
+          <div id="page-url-status">
+            <SiteStatus m={m} check={check} />
+          </div>
+        </div>
+        <div role="radiogroup" aria-labelledby="page-open-label" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <span className="fw-t-label" id="page-open-label">
+            {m.pageOpens}
+          </span>
+          <Radio
+            name="page-open"
+            label={m.opensInHub}
+            description={refused ? m.opensInHubRefused : m.opensInHubHelp}
+            checked={!opensInTab}
+            disabled={refused}
+            className={refused ? "hub-choice-off" : undefined}
+            onChange={() => setNewTab(false)}
+          />
+          <Radio
+            name="page-open"
+            label={m.opensInTab}
+            description={m.opensInTabHelp}
+            checked={opensInTab}
+            onChange={() => setNewTab(true)}
+          />
+        </div>
         {error && <Alert tone="error">{error}</Alert>}
       </form>
     </Dialog>
   );
 }
 
-/** One page: the site in a sandboxed frame, or a card that opens it. */
-export function PageView({
+/** Where a page's link goes: inside the hub, or its site in a new tab. */
+export function pageLink(p: HubPage): { href: string; newTab: boolean } {
+  return p.newTab ? { href: p.url, newTab: true } : { href: `/pages/${p.id}`, newTab: false };
+}
+
+/** The ⋯ menu of a page, the same in the sidebar, on Home and on the page:
+ *  edit, move, delete. It keeps its own dialogs. */
+export function PageMenu({
   m,
+  page,
   pages,
-  id,
   setPages,
+  variant = "ghost",
 }: {
   m: Messages;
+  page: HubPage;
   pages: HubPage[];
-  id: number;
   setPages: (p: HubPage[]) => void;
+  variant?: "ghost" | "secondary";
 }) {
-  const [dialog, setDialog] = useState<Mode | "delete">();
-  const [reloads, setReloads] = useState(0);
+  const [dialog, setDialog] = useState<"edit" | "delete">();
   const [error, setError] = useState<string>();
-  const i = pages.findIndex((p) => p.id === id);
-  const page = pages[i];
-
-  if (!page) {
-    return (
-      <EmptyState
-        icon={<Icon name="link_off" />}
-        title={m.pageNotFound}
-        action={<Button onClick={() => navigate("/")}>{m.backHome}</Button>}
-      />
-    );
-  }
+  const i = pages.findIndex((p) => p.id === page.id);
 
   async function run(action: () => Promise<void>) {
     setError(undefined);
@@ -201,8 +286,107 @@ export function PageView({
       await send("DELETE", `/api/pages/${page.id}`);
       setDialog(undefined);
       setPages(pages.filter((p) => p.id !== page.id));
-      navigate("/");
+      if (location.pathname === `/pages/${page.id}`) navigate("/");
     });
+
+  return (
+    <>
+      <DropdownMenu
+        alignEnd
+        label={m.pageMenu(page.title)}
+        trigger={
+          <Button variant={variant} size="sm" iconOnly aria-label={m.pageMenu(page.title)} title={m.pageOptions}>
+            <Icon name="more_horiz" />
+          </Button>
+        }
+      >
+        <MenuItem icon={<Icon name="edit" />} onClick={() => setDialog("edit")}>
+          {m.editPage}
+        </MenuItem>
+        <MenuItem icon={<Icon name="arrow_upward" />} disabled={i <= 0} onClick={() => move(-1)}>
+          {m.moveUpPage}
+        </MenuItem>
+        <MenuItem icon={<Icon name="arrow_downward" />} disabled={i === pages.length - 1} onClick={() => move(1)}>
+          {m.moveDownPage}
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem icon={<Icon name="delete" />} danger onClick={() => setDialog("delete")}>
+          {m.deletePage}
+        </MenuItem>
+      </DropdownMenu>
+
+      {dialog === "edit" && (
+        <PageDialog
+          m={m}
+          page={page}
+          onClose={() => setDialog(undefined)}
+          onSaved={(saved) => {
+            setDialog(undefined);
+            setPages(pages.map((p) => (p.id === saved.id ? saved : p)));
+          }}
+        />
+      )}
+      {dialog === "delete" && (
+        <Dialog
+          open
+          alert
+          onClose={() => setDialog(undefined)}
+          title={m.deletePageTitle(page.title)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setDialog(undefined)}>
+                {m.cancel}
+              </Button>
+              <Button variant="danger" onClick={remove}>
+                {m.delete}
+              </Button>
+            </>
+          }
+        >
+          <p className="fw-t-body">{m.deletePageText}</p>
+          {error && <Alert tone="error">{error}</Alert>}
+        </Dialog>
+      )}
+      {/* A failed move: the menu is closed by then, so say it here. */}
+      {error && dialog !== "delete" && (
+        <Dialog
+          open
+          alert
+          onClose={() => setError(undefined)}
+          title={m.pageOptions}
+          footer={<Button onClick={() => setError(undefined)}>{m.close}</Button>}
+        >
+          <Alert tone="error">{error}</Alert>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/** One page: the site in a sandboxed frame, or a card that opens it. */
+export function PageView({
+  m,
+  pages,
+  id,
+  setPages,
+}: {
+  m: Messages;
+  pages: HubPage[];
+  id: number;
+  setPages: (p: HubPage[]) => void;
+}) {
+  const [reloads, setReloads] = useState(0);
+  const page = pages.find((p) => p.id === id);
+
+  if (!page) {
+    return (
+      <EmptyState
+        icon={<Icon name="link_off" />}
+        title={m.pageNotFound}
+        action={<Button onClick={() => navigate("/")}>{m.backHome}</Button>}
+      />
+    );
+  }
 
   const where = host(page.url);
   const siteHost = new URL(page.url).host;
@@ -234,36 +418,9 @@ export function PageView({
               </ButtonLink>
             </>
           )}
-          <DropdownMenu
-            alignEnd
-            label={m.pageOptions}
-            trigger={
-              <Button variant="secondary" size="sm" iconOnly aria-label={m.pageOptions} title={m.pageOptions}>
-                <Icon name="more_horiz" />
-              </Button>
-            }
-          >
-            <MenuItem icon={<Icon name="edit" />} onClick={() => setDialog("rename")}>
-              {m.rename}
-            </MenuItem>
-            <MenuItem icon={<Icon name="link" />} onClick={() => setDialog("address")}>
-              {m.changeAddress}
-            </MenuItem>
-            <MenuItem icon={<Icon name="arrow_upward" />} disabled={i === 0} onClick={() => move(-1)}>
-              {m.moveUpPage}
-            </MenuItem>
-            <MenuItem icon={<Icon name="arrow_downward" />} disabled={i === pages.length - 1} onClick={() => move(1)}>
-              {m.moveDownPage}
-            </MenuItem>
-            <MenuSeparator />
-            <MenuItem icon={<Icon name="delete" />} danger onClick={() => setDialog("delete")}>
-              {m.deletePage}
-            </MenuItem>
-          </DropdownMenu>
+          <PageMenu m={m} page={page} pages={pages} setPages={setPages} variant="secondary" />
         </div>
       </header>
-
-      {error && <Alert tone="error">{error}</Alert>}
 
       {page.refused ? (
         <section aria-labelledby="noembed-title" className="hub-frame" style={{ display: "grid", placeItems: "center", padding: 40 }}>
@@ -297,38 +454,6 @@ export function PageView({
         </section>
       )}
 
-      {(dialog === "rename" || dialog === "address") && (
-        <PageDialog
-          m={m}
-          mode={dialog}
-          page={page}
-          onClose={() => setDialog(undefined)}
-          onSaved={(saved) => {
-            setDialog(undefined);
-            setPages(pages.map((p) => (p.id === saved.id ? saved : p)));
-          }}
-        />
-      )}
-      {dialog === "delete" && (
-        <Dialog
-          open
-          alert
-          onClose={() => setDialog(undefined)}
-          title={m.deletePageTitle(page.title)}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setDialog(undefined)}>
-                {m.cancel}
-              </Button>
-              <Button variant="danger" onClick={remove}>
-                {m.delete}
-              </Button>
-            </>
-          }
-        >
-          <p className="fw-t-body">{m.deletePageText}</p>
-        </Dialog>
-      )}
     </div>
   );
 }

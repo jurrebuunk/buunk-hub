@@ -3,7 +3,7 @@ import type { App, HubPage, Me } from "./api";
 import { AppIcon } from "./AppIcon";
 import { CloudflareLogo, cloudflareOrange, cloudflareTint } from "./cloudflare";
 import { joinNames, type Messages } from "./i18n";
-import { host, PageIcon } from "./Pages";
+import { host, PageIcon, PageMenu, pageLink } from "./Pages";
 import { Link } from "./router";
 import { Picture } from "./Shell";
 import type { Reach } from "./warp";
@@ -17,6 +17,7 @@ export function Home({
   apps,
   reach,
   pages,
+  setPages,
   onNewPage,
   onFinishProfile,
 }: {
@@ -25,6 +26,7 @@ export function Home({
   apps: App[];
   reach: Record<string, Reach>;
   pages: HubPage[];
+  setPages: (p: HubPage[]) => void;
   onNewPage: () => void;
   onFinishProfile: () => void;
 }) {
@@ -151,9 +153,10 @@ export function Home({
           {pages.length > 0 && <span className="fw-t-caption">{m.pageCount(pages.length)}</span>}
         </div>
         <ul className="hub-page-cards" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-          {pages.map((p) => (
-            <li key={p.id} style={{ position: "relative", display: "flex", minWidth: 0 }}>
-              <Link href={`/pages/${p.id}`} className="hub-page-card has-external" aria-label={m.openPage(p.title)} style={{ flex: 1, minWidth: 0 }}>
+          {pages.map((p) => {
+            const link = pageLink(p);
+            const card = (
+              <>
                 <span className="hub-page-card-icon" aria-hidden="true">
                   <PageIcon page={p} size={20} />
                 </span>
@@ -165,21 +168,34 @@ export function Home({
                     {host(p.url)}
                   </span>
                 </span>
-              </Link>
-              {/* A sibling, not inside the card: links can't nest. Straight to
-                  the site itself, in a new tab. */}
-              <a
-                className="hub-page-card-external"
-                href={p.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={m.openPageNewTab(p.title)}
-                title={m.openInNewTab}
-              >
-                <Icon name="open_in_new" size={16} />
-              </a>
-            </li>
-          ))}
+                {link.newTab && <Icon name="open_in_new" size={16} className="hub-page-card-tab" aria-hidden="true" />}
+              </>
+            );
+            return (
+              <li key={p.id} style={{ position: "relative", display: "flex", minWidth: 0 }}>
+                {link.newTab ? (
+                  <a
+                    href={link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hub-page-card has-menu"
+                    aria-label={m.openPageNewTab(p.title)}
+                    style={{ flex: 1, minWidth: 0 }}
+                  >
+                    {card}
+                  </a>
+                ) : (
+                  <Link href={link.href} className="hub-page-card has-menu" aria-label={m.openPage(p.title)} style={{ flex: 1, minWidth: 0 }}>
+                    {card}
+                  </Link>
+                )}
+                {/* A sibling, not inside the card: a menu can't sit in a link. */}
+                <span className="hub-page-card-more">
+                  <PageMenu m={m} page={p} pages={pages} setPages={setPages} />
+                </span>
+              </li>
+            );
+          })}
           <li style={{ display: "flex", minWidth: 0 }}>
             <button type="button" className="hub-page-card is-new" aria-haspopup="dialog" onClick={onNewPage} style={{ flex: 1 }}>
               <span className="hub-page-card-icon" aria-hidden="true" style={{ background: "transparent", borderStyle: "dashed" }}>

@@ -132,15 +132,21 @@ func (f *fakePages) Reorder(_ context.Context, sub string, _ []int64) error {
 	return nil
 }
 
-// fakeFraming: deny.example.test refuses framing, the rest allows it.
+// fakeFraming: deny.example.test refuses framing, down.example.test
+// doesn't answer, warp.example.test is private; the rest allows it.
 type fakeFraming struct{ checked []string }
 
-func (f *fakeFraming) Check(_ context.Context, address string) string {
+func (f *fakeFraming) Inspect(_ context.Context, address string) pages.Site {
 	f.checked = append(f.checked, address)
-	if strings.HasPrefix(address, "https://deny.example.test") {
-		return "X-Frame-Options: deny"
+	switch {
+	case strings.HasPrefix(address, "https://deny.example.test"):
+		return pages.Site{Status: pages.SiteOK, Refused: "X-Frame-Options: deny"}
+	case strings.HasPrefix(address, "https://down.example.test"):
+		return pages.Site{Status: pages.SiteUnreachable}
+	case strings.HasPrefix(address, "https://warp.example.test"):
+		return pages.Site{Status: pages.SitePrivate}
 	}
-	return ""
+	return pages.Site{Status: pages.SiteOK}
 }
 
 var testHub, _ = url.Parse("https://hub.example.test")
@@ -437,9 +443,16 @@ func TestPagesAPI(t *testing.T) {
 		{"POST", "/api/pages", `{"title":"x","url":"http://plain.example.test"}`, 422},
 		{"POST", "/api/pages", `{"title":"x","url":"https://hub.example.test/"}`, 422},
 		{"POST", "/api/pages", `not json`, 400},
+		// A site that doesn't answer isn't saved; a private one is, unchecked.
+		{"POST", "/api/pages", `{"title":"Gone","url":"down.example.test"}`, 422},
+		{"POST", "/api/pages", `{"title":"Mail","url":"warp.example.test"}`, 201},
+		{"POST", "/api/pages/check", `{"url":"down.example.test"}`, 200},
+		{"POST", "/api/pages/check", `{"url":"http://plain.example.test"}`, 422},
 		// Rename: same address, no new check.
 		{"PUT", "/api/pages/1", `{"title":"Job issues","url":"https://issues.example.test"}`, 200},
 		{"PUT", "/api/pages/1", `{"title":"Job issues","url":"https://deny.example.test/x"}`, 200},
+		// Where it opens: no new framing check for the same address.
+		{"PUT", "/api/pages/1", `{"title":"Job issues","url":"https://issues.example.test","newTab":true}`, 200},
 		{"PUT", "/api/pages/order", `{"ids":[1]}`, 204},
 		{"DELETE", "/api/pages/1", "", 204},
 	} {
@@ -452,16 +465,43 @@ func TestPagesAPI(t *testing.T) {
 			t.Errorf("a call for %q", sub)
 		}
 	}
-	want := []string{"https://board.example.test", "https://deny.example.test", "https://deny.example.test/x"}
+	want := []string{"https://board.example.test", "https://deny.example.test", "https://down.example.test", "https://warp.example.test", "https://down.example.test", "https://deny.example.test/x"}
 	if strings.Join(ff.checked, " ") != strings.Join(want, " ") {
 		t.Errorf("checked %v, want %v", ff.checked, want)
 	}
-	if len(fp.saved) != 4 || fp.saved[0].Refused != "" || fp.saved[1].Refused != "X-Frame-Options: deny" ||
-		fp.saved[2].Title != "Job issues" || fp.saved[3].Refused != "X-Frame-Options: deny" {
+	// A refused site opens in a new tab whatever was asked; the rest as asked.
+	if len(fp.saved) != 6 || fp.saved[0].Refused != "" || fp.saved[0].NewTab ||
+		fp.saved[1].Refused != "X-Frame-Options: deny" || !fp.saved[1].NewTab ||
+		fp.saved[2].Title != "Mail" || fp.saved[2].Refused != "" ||
+		fp.saved[3].Title != "Job issues" || fp.saved[4].Refused != "X-Frame-Options: deny" ||
+		!fp.saved[4].NewTab || !fp.saved[5].NewTab {
 		t.Errorf("saved %+v", fp.saved)
 	}
 	if rec := get(t, newServer(fakeAuth{}, frontend), "/api/pages"); rec.Code != 401 {
 		t.Errorf("signed out: %d", rec.Code)
+	}
+}
+
+// The check answers what the New page dialog shows, before anything is saved.
+func TestPageCheck(t *testing.T) {
+	fp := &fakePages{}
+	d := testDeps(fakeAuth{signedIn: true}, frontend)
+	d.Pages, d.Framing = fp, &fakeFraming{}
+	h := New(d)
+	json := map[string]string{"Content-Type": "application/json"}
+	for url, want := range map[string]string{
+		"board.example.test": `{"status":"ok","refused":""}`,
+		"deny.example.test":  `{"status":"ok","refused":"X-Frame-Options: deny"}`,
+		"down.example.test":  `{"status":"unreachable","refused":""}`,
+		"warp.example.test":  `{"status":"private","refused":""}`,
+	} {
+		rec := do(h, "POST", "/api/pages/check", `{"url":"`+url+`"}`, json)
+		if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != want {
+			t.Errorf("%s: %d %s, want %s", url, rec.Code, rec.Body.String(), want)
+		}
+	}
+	if len(fp.saved) != 0 {
+		t.Error("check saved a page")
 	}
 }
 

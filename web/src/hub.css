@@ -171,6 +171,32 @@
   cursor: pointer;
 }
 
+/* A page in the sidebar: its ⋯ menu over the row's right end, shown when
+   the row is hovered or has focus, and always where there is no hover. */
+.hub-nav-row {
+  position: relative;
+}
+.hub-nav-row > .fw-nav-item {
+  padding-right: 36px;
+}
+.hub-nav-more {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.hub-nav-row:hover .hub-nav-more,
+.hub-nav-row:focus-within .hub-nav-more,
+.hub-nav-more:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .hub-nav-more {
+    opacity: 1;
+  }
+}
+
 /* Long page titles end in … in the sidebar. */
 .hub-nav-text {
   min-width: 0;
@@ -272,25 +298,20 @@
   border: 1px solid var(--fw-border);
   color: var(--fw-heading);
 }
-/* Room on the right for the open-in-a-new-tab button laid over the card. */
-.hub-page-card.has-external {
+/* Room on the right for the ⋯ menu laid over the card. */
+.hub-page-card.has-menu {
   padding-right: 56px;
 }
-.hub-page-card-external {
+.hub-page-card-more {
   position: absolute;
   top: 50%;
   right: 8px;
   transform: translateY(-50%);
-  display: grid;
-  place-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--fw-r-sm);
-  color: var(--fw-muted);
 }
-.hub-page-card-external:hover {
-  background: var(--fw-surface);
-  color: var(--fw-heading);
+/* A page that opens in a new tab says so on its card. */
+.hub-page-card-tab {
+  flex: none;
+  color: var(--fw-muted);
 }
 .hub-page-card-text {
   flex: 1;
@@ -374,4 +395,30 @@
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
+}
+
+/* Under a page's address: what the check found. */
+.hub-site-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--fw-muted);
+}
+.hub-site-status > :first-child {
+  flex: none;
+  margin-top: 1px;
+}
+.hub-site-status.is-success > :first-child {
+  color: var(--fw-success);
+}
+.hub-site-status.is-error {
+  color: var(--fw-error);
+}
+
+/* A choice that isn't possible (In the hub, for a site that refuses). */
+.hub-choice-off {
+  opacity: 0.55;
+  cursor: not-allowed;
 }

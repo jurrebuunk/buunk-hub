@@ -82,4 +82,6 @@ export interface HubPage {
   title: string;
   url: string;
   refused: string;
+  /** Opens the site in a new tab instead of inside the hub. */
+  newTab: boolean;
 }

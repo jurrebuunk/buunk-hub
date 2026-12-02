@@ -96,6 +96,7 @@ func New(d Deps) http.Handler {
 	mux.Handle("GET /api/pages", a.Require(http.HandlerFunc(pg.list)))
 	mux.Handle("POST /api/pages", a.Require(http.HandlerFunc(pg.add)))
 	mux.Handle("PUT /api/pages/order", a.Require(http.HandlerFunc(pg.reorder)))
+	mux.Handle("POST /api/pages/check", a.Require(http.HandlerFunc(pg.check)))
 	mux.Handle("GET /api/pages/{id}", a.Require(http.HandlerFunc(pg.get)))
 	mux.Handle("PUT /api/pages/{id}", a.Require(http.HandlerFunc(pg.update)))
 	mux.Handle("DELETE /api/pages/{id}", a.Require(http.HandlerFunc(pg.delete)))

@@ -104,19 +104,25 @@ func TestCheck(t *testing.T) {
 	f := NewFraming(hub, log)
 	f.Client.Transport = srv.Client().Transport
 	ctx := context.Background()
-	if got := f.Check(ctx, srv.URL+"/"); got != "" {
-		t.Errorf("open site refused: %q", got)
+	if got := f.Inspect(ctx, srv.URL+"/"); got != (Site{Status: SiteOK}) {
+		t.Errorf("open site: %+v", got)
 	}
-	if got := f.Check(ctx, srv.URL+"/deny"); got != "X-Frame-Options: deny" {
-		t.Errorf("deny: %q", got)
+	if got := f.Inspect(ctx, srv.URL+"/deny"); got.Refused != "X-Frame-Options: deny" {
+		t.Errorf("deny: %+v", got)
 	}
 	// After redirects, as the frame would see it.
-	if got := f.Check(ctx, srv.URL+"/moved"); got != "X-Frame-Options: deny" {
-		t.Errorf("redirect to deny: %q", got)
+	if got := f.Inspect(ctx, srv.URL+"/moved"); got.Refused != "X-Frame-Options: deny" {
+		t.Errorf("redirect to deny: %+v", got)
 	}
-	// The real client doesn't reach a local address: not checked, embedded.
-	if got := NewFraming(hub, log).Check(ctx, srv.URL+"/deny"); got != "" {
-		t.Errorf("local address: %q", got)
+	// Nothing listening: not saved.
+	gone := httptest.NewTLSServer(http.NotFoundHandler())
+	gone.Close()
+	if got := f.Inspect(ctx, gone.URL+"/"); got.Status != SiteUnreachable {
+		t.Errorf("closed port: %+v", got)
+	}
+	// The real client doesn't ask a local address: private, unchecked.
+	if got := NewFraming(hub, log).Inspect(ctx, srv.URL+"/deny"); got != (Site{Status: SitePrivate}) {
+		t.Errorf("local address: %+v", got)
 	}
 }
 
@@ -161,7 +167,7 @@ func TestStoreOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a2, _ := s.Add(ctx, "ann", Page{Title: "GitHub", URL: "https://github.com", Refused: "X-Frame-Options: deny"})
+	a2, _ := s.Add(ctx, "ann", Page{Title: "GitHub", URL: "https://github.com", Refused: "X-Frame-Options: deny", NewTab: true})
 	b1, _ := s.Add(ctx, "bob", Page{Title: "Bob's", URL: "https://bob.example.com"})
 
 	// Bob can't open, change, delete or reorder Ann's pages, even knowing their ids.
@@ -180,7 +186,7 @@ func TestStoreOwnership(t *testing.T) {
 	if err := s.Reorder(ctx, "bob", []int64{a1.ID, b1.ID}); !errors.Is(err, ErrOrder) {
 		t.Errorf("bob reordered with ann's id: %v", err)
 	}
-	if p, err := s.Get(ctx, "ann", a2.ID); err != nil || p.Refused != "X-Frame-Options: deny" {
+	if p, err := s.Get(ctx, "ann", a2.ID); err != nil || p.Refused != "X-Frame-Options: deny" || !p.NewTab {
 		t.Errorf("ann's own page: %v %v", p, err)
 	}
 
@@ -188,11 +194,11 @@ func TestStoreOwnership(t *testing.T) {
 	if err := s.Reorder(ctx, "ann", []int64{a2.ID, a1.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Update(ctx, "ann", Page{ID: a1.ID, Title: "Issues", URL: a1.URL}); err != nil {
+	if err := s.Update(ctx, "ann", Page{ID: a1.ID, Title: "Issues", URL: a1.URL, NewTab: true}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.List(ctx, "ann")
-	if len(got) != 2 || got[0].ID != a2.ID || got[1].Title != "Issues" {
+	if len(got) != 2 || got[0].ID != a2.ID || got[1].Title != "Issues" || !got[1].NewTab {
 		t.Errorf("after reorder and rename: %v", got)
 	}
 	if err := s.Delete(ctx, "ann", a2.ID); err != nil {

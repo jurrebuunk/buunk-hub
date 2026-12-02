@@ -32,45 +32,53 @@ type Page struct {
 	Title string `json:"title"`
 	URL   string `json:"url"`
 	// Refused is the header that stops the site from being framed, as seen
-	// when the page was saved ("X-Frame-Options: deny"); empty when the page
-	// embeds it.
+	// when the page was saved ("X-Frame-Options: deny"); empty when the hub
+	// may frame it. A refused page always opens in a new tab.
 	Refused string `json:"refused"`
+	// NewTab: the person opens the site in a new tab, not inside the hub.
+	NewTab bool `json:"newTab"`
 }
 
-// Clean checks a title and address and returns them tidied. An address
-// without a scheme gets https://. Only https: the hub is https, and a
-// browser won't show an http frame in it. Not the hub itself: framed with
-// allow-scripts and allow-same-origin, our own page could lift its sandbox.
+// Clean checks a title and address and returns them tidied (CleanAddress).
 func Clean(title, address string, hub *url.URL) (string, string, error) {
 	title = strings.TrimSpace(title)
-	address = strings.TrimSpace(address)
 	if title == "" || utf8.RuneCountInString(title) > maxTitle {
 		return "", "", fmt.Errorf("a title of 1 to %d characters", maxTitle)
 	}
+	address, err := CleanAddress(address, hub)
+	return title, address, err
+}
+
+// CleanAddress checks an address and returns it tidied. An address without
+// a scheme gets https://. Only https: the hub is https, and a browser won't
+// show an http frame in it. Not the hub itself: framed with allow-scripts
+// and allow-same-origin, our own page could lift its sandbox.
+func CleanAddress(address string, hub *url.URL) (string, error) {
+	address = strings.TrimSpace(address)
 	if !strings.Contains(address, "://") {
 		address = "https://" + address
 	}
 	u, err := url.Parse(address)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || len(address) > maxURL {
-		return "", "", errors.New("an https:// address")
+		return "", errors.New("an https:// address")
 	}
 	if strings.EqualFold(u.Hostname(), hub.Hostname()) {
-		return "", "", errors.New("not the hub itself")
+		return "", errors.New("not the hub itself")
 	}
-	return title, u.String(), nil
+	return u.String(), nil
 }
 
 type Store struct{ DB *pgxpool.Pool }
 
 func (s Store) List(ctx context.Context, sub string) ([]Page, error) {
-	rows, err := s.DB.Query(ctx, "SELECT id, title, url, refused FROM pages WHERE sub = $1 ORDER BY position, id", sub)
+	rows, err := s.DB.Query(ctx, "SELECT id, title, url, refused, new_tab FROM pages WHERE sub = $1 ORDER BY position, id", sub)
 	if err != nil {
 		return nil, err
 	}
 	out := []Page{}
 	for rows.Next() {
 		var p Page
-		if err := rows.Scan(&p.ID, &p.Title, &p.URL, &p.Refused); err != nil {
+		if err := rows.Scan(&p.ID, &p.Title, &p.URL, &p.Refused, &p.NewTab); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -81,8 +89,8 @@ func (s Store) List(ctx context.Context, sub string) ([]Page, error) {
 // Get returns one of the person's pages, or ErrNotFound.
 func (s Store) Get(ctx context.Context, sub string, id int64) (Page, error) {
 	p := Page{ID: id}
-	err := s.DB.QueryRow(ctx, "SELECT title, url, refused FROM pages WHERE sub = $1 AND id = $2", sub, id).
-		Scan(&p.Title, &p.URL, &p.Refused)
+	err := s.DB.QueryRow(ctx, "SELECT title, url, refused, new_tab FROM pages WHERE sub = $1 AND id = $2", sub, id).
+		Scan(&p.Title, &p.URL, &p.Refused, &p.NewTab)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, ErrNotFound
 	}
@@ -103,16 +111,16 @@ func (s Store) Add(ctx context.Context, sub string, p Page) (Page, error) {
 		if n >= MaxPages {
 			return ErrTooMany
 		}
-		return tx.QueryRow(ctx, "INSERT INTO pages (sub, position, title, url, refused) VALUES ($1, $2, $3, $4, $5) RETURNING id",
-			sub, next, p.Title, p.URL, p.Refused).Scan(&p.ID)
+		return tx.QueryRow(ctx, "INSERT INTO pages (sub, position, title, url, refused, new_tab) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+			sub, next, p.Title, p.URL, p.Refused, p.NewTab).Scan(&p.ID)
 	})
 	return p, err
 }
 
-// Update sets a page's title, address and framing result.
+// Update sets a page's title, address, framing result and where it opens.
 func (s Store) Update(ctx context.Context, sub string, p Page) error {
-	tag, err := s.DB.Exec(ctx, "UPDATE pages SET title = $3, url = $4, refused = $5 WHERE sub = $1 AND id = $2",
-		sub, p.ID, p.Title, p.URL, p.Refused)
+	tag, err := s.DB.Exec(ctx, "UPDATE pages SET title = $3, url = $4, refused = $5, new_tab = $6 WHERE sub = $1 AND id = $2",
+		sub, p.ID, p.Title, p.URL, p.Refused, p.NewTab)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

@@ -89,7 +89,14 @@ export function App() {
         </main>
       )}
       {state.kind === "ready" && (
-        <Shell me={state.me} m={m} path={path} pages={state.pages} onNewPage={() => setCreating(true)}>
+        <Shell
+          me={state.me}
+          m={m}
+          path={path}
+          pages={state.pages}
+          setPages={(pages) => setState({ ...state, pages })}
+          onNewPage={() => setCreating(true)}
+        >
           {openPage !== undefined ? (
             <PageView m={m} id={openPage} pages={state.pages} setPages={(pages) => setState({ ...state, pages })} />
           ) : path === "/warp" ? (
@@ -103,6 +110,7 @@ export function App() {
               apps={state.apps}
               reach={reach}
               pages={state.pages}
+              setPages={(pages) => setState({ ...state, pages })}
               onNewPage={() => setCreating(true)}
               onFinishProfile={() => setWelcoming(true)}
             />
@@ -113,12 +121,12 @@ export function App() {
           {creating && (
             <PageDialog
               m={m}
-              mode="new"
               onClose={() => setCreating(false)}
               onSaved={(p) => {
                 setCreating(false);
                 setState({ ...state, pages: [...state.pages, p] });
-                navigate(`/pages/${p.id}`);
+                // A page that opens in a new tab has nothing to show here.
+                if (!p.newTab) navigate(`/pages/${p.id}`);
               }}
             />
           )}

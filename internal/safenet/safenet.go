@@ -73,10 +73,14 @@ func PublicOnly(_, address string, _ syscall.RawConn) error {
 	ip = ip.Unmap()
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() ||
 		cgnat.Contains(ip) || ip.IsMulticast() || ip.IsUnspecified() {
-		return fmt.Errorf("%s is not a public address", ip)
+		return fmt.Errorf("%s is %w", ip, ErrNotPublic)
 	}
 	return nil
 }
+
+// ErrNotPublic is why PublicOnly refused: callers tell it apart from a
+// site that doesn't exist or doesn't answer (errors.Is).
+var ErrNotPublic = errors.New("not a public address")
 
 // 100.64.0.0/10, shared address space (carrier-grade NAT, Tailscale).
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Avatar, Button, Icon, NavItem, SideNav, VisuallyHidden } from "@flatwork-ui/react";
 import type { HubPage, Me } from "./api";
 import type { Messages } from "./i18n";
-import { PageIcon } from "./Pages";
+import { PageIcon, PageMenu, pageLink } from "./Pages";
 import { Link } from "./router";
 
 export function initials(name: string): string {
@@ -63,6 +63,7 @@ export function Shell({
   m,
   path,
   pages,
+  setPages,
   onNewPage,
   children,
 }: {
@@ -70,6 +71,7 @@ export function Shell({
   m: Messages;
   path: string;
   pages: HubPage[];
+  setPages: (p: HubPage[]) => void;
   onNewPage: () => void;
   children: ReactNode;
 }) {
@@ -104,18 +106,43 @@ export function Shell({
           {label(m.home)}
         </NavItem>
         <span className="fw-group-label hub-group">{label(m.myPages)}</span>
-        {pages.map((p) => (
-          <NavItem
-            key={p.id}
-            as={Link}
-            href={`/pages/${p.id}`}
-            current={path === `/pages/${p.id}`}
-            icon={<PageIcon page={p} />}
-            title={collapsed ? p.title : undefined}
-          >
-            {collapsed ? <VisuallyHidden>{p.title}</VisuallyHidden> : <span className="hub-nav-text">{p.title}</span>}
-          </NavItem>
-        ))}
+        {pages.map((p) => {
+          const text = collapsed ? <VisuallyHidden>{p.title}</VisuallyHidden> : <span className="hub-nav-text">{p.title}</span>;
+          const link = pageLink(p);
+          return (
+            // The ⋯ menu sits over the row's right end, shown on hover or
+            // focus; a sibling of the link, since a menu can't sit in a link.
+            <div key={p.id} className="hub-nav-row">
+              {link.newTab ? (
+                <NavItem
+                  href={link.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  icon={<PageIcon page={p} />}
+                  title={collapsed ? p.title : undefined}
+                >
+                  {text}
+                  <VisuallyHidden>{` (${m.opensInTab})`}</VisuallyHidden>
+                </NavItem>
+              ) : (
+                <NavItem
+                  as={Link}
+                  href={link.href}
+                  current={path === link.href}
+                  icon={<PageIcon page={p} />}
+                  title={collapsed ? p.title : undefined}
+                >
+                  {text}
+                </NavItem>
+              )}
+              {!collapsed && (
+                <span className="hub-nav-more">
+                  <PageMenu m={m} page={p} pages={pages} setPages={setPages} />
+                </span>
+              )}
+            </div>
+          );
+        })}
         {/* A button, not a link: it opens the New page dialog. */}
         <button
           type="button"

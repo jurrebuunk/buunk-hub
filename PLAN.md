@@ -53,7 +53,7 @@ Made up front so work can start; change one here first if it turns out wrong.
 | Picture | Upload → server re-encodes to a 512×512 JPEG (strips metadata), stores `hub-avatars/<user-id>/<hash>.jpg`, serves it publicly at `https://hub.buunk.org/avatars/<user-id>/<hash>.jpg` (immutable cache), and writes that URL into the Keycloak user's `picture` attribute | S3 is never published; other apps (Cloudreve) read the `picture` claim |
 | Keycloak writes | The `hub` client gets a service account with `realm-management` role `manage-users`, used to set `picture`, to change a person's own first name, last name and email (a new email is unverified until they follow Keycloak's mail), and to read their groups | Simplest; it's our own app. Revisit with fine-grained admin permissions if that grows |
 | Language choice | Kept by the hub (`users.lang`), not in Keycloak: the realm has no languages switched on | The hub follows it; other apps don't until the realm gets `en`/`nl` |
-| Embeds | `<iframe sandbox="allow-scripts allow-forms allow-popups allow-same-origin">` of another origin. On save the server checks the target's `X-Frame-Options` and CSP `frame-ancestors`; refused → a link card instead | Many sites refuse framing |
+| Embeds | `<iframe sandbox="allow-scripts allow-forms allow-popups allow-same-origin">` of another origin. While the address is typed (and again on save) the server checks the target: no answer → not saved; `X-Frame-Options` or CSP `frame-ancestors` refuses → the page opens in a new tab ("In the hub" greyed out); a private address (a WARP app) isn't asked and is allowed. Each page also has *Opens: in the hub / in a new tab* (2026-12-02, owner's call) | Many sites refuse framing; some addresses don't exist |
 | Languages | English and Dutch, from the token's `locale` claim, else `Accept-Language` | Family is Dutch |
 | Image, CI | `ghcr.io/jurrebuunk/buunk-hub:<VERSION>` from GitHub Actions, published once per version (copy `hgd1-cloudreve/.github/workflows/image.yml`), distroless, non-root | Same as Cloudreve |
 | Dev | A Nix flake dev shell (go, nodejs, kustomize, sops, ssh-to-age) and `dev/compose.yaml` with Postgres, Keycloak (a test realm with test users) and MinIO | Runs without the cluster |
@@ -166,6 +166,15 @@ Made up front so work can start; change one here first if it turns out wrong.
       anything that loads from other sites) for `/start`.
 - [x] Home lists the person's pages as thin cards; pages show their site's
       icon there and in the sidebar.
+
+- [x] Pages: *Opens in the hub / in a new tab*, checked while typing (an
+      address that doesn't answer can't be saved, a site that refuses framing
+      only opens in a new tab); a ⋯ menu (edit, move, delete) on each page in
+      the sidebar (on hover) and on Home. *2026-12-02, checked against the
+      dev stack in headless Chromium: a `.invalid` address keeps Create
+      greyed, `github.com` greys out "In the hub", `example.com` saves as a
+      new-tab link in the sidebar and on Home, and edit and delete work from
+      both menus (`TestPageCheck`, `TestPagesAPI`, `TestStoreOwnership`).*
 
 ### Later
 
