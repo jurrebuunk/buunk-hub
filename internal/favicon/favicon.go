@@ -6,6 +6,7 @@ package favicon
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -120,13 +121,20 @@ func (c *Cache) find(ctx context.Context, siteURL string) (Icon, error) {
 		return Icon{}, fmt.Errorf("not an https URL: %q", siteURL)
 	}
 	candidates := []string{}
-	if page, final, err := c.fetch(ctx, base.String(), maxPage); err == nil {
+	// Only the start of the page: the icons are declared in its <head>.
+	if page, final, err := c.fetch(ctx, base.String(), maxPage, true); err == nil {
 		candidates = append(candidates, IconLinks(page, final)...)
 	}
 	candidates = append(candidates, base.ResolveReference(&url.URL{Path: "/favicon.ico"}).String())
 	var errs []error
 	for _, u := range candidates {
-		body, _, err := c.fetch(ctx, u, maxIcon)
+		var body []byte
+		var err error
+		if strings.HasPrefix(u, "data:") {
+			body, err = dataURL(u)
+		} else {
+			body, _, err = c.fetch(ctx, u, maxIcon, false)
+		}
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -139,7 +147,9 @@ func (c *Cache) find(ctx context.Context, siteURL string) (Icon, error) {
 	return Icon{}, errors.Join(errs...)
 }
 
-func (c *Cache) fetch(ctx context.Context, u string, limit int64) ([]byte, *url.URL, error) {
+// fetch reads u's body, up to limit bytes; longer is an error, or with
+// truncate the first limit bytes.
+func (c *Cache) fetch(ctx context.Context, u string, limit int64, truncate bool) ([]byte, *url.URL, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, nil, err
@@ -158,9 +168,26 @@ func (c *Cache) fetch(ctx context.Context, u string, limit int64) ([]byte, *url.
 		return nil, nil, err
 	}
 	if int64(len(body)) > limit {
-		return nil, nil, fmt.Errorf("%s: too large", u)
+		if !truncate {
+			return nil, nil, fmt.Errorf("%s: too large", u)
+		}
+		body = body[:limit]
 	}
 	return body, resp.Request.URL, nil
+}
+
+// dataURL decodes an icon declared inline (Cypht does), within maxIcon. The
+// bytes are sniffed like any other icon; the declared type doesn't count.
+func dataURL(u string) ([]byte, error) {
+	meta, data, ok := strings.Cut(strings.TrimPrefix(u, "data:"), ",")
+	if !ok || len(data) > maxIcon*4/3+4 {
+		return nil, errors.New("data: icon unusable")
+	}
+	if !strings.HasSuffix(meta, ";base64") {
+		s, err := url.PathUnescape(data)
+		return []byte(s), err
+	}
+	return base64.StdEncoding.DecodeString(data)
 }
 
 // IconLinks returns the icons a page declares, best first: larger sizes
@@ -207,22 +234,15 @@ func IconLinks(page []byte, base *url.URL) []string {
 		if href == "" || !(isIcon || isApple) {
 			continue
 		}
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(href)), "data:") {
+			links = append(links, link{strings.TrimSpace(href), rankOf(isApple, sizes)})
+			continue
+		}
 		u, err := base.Parse(href)
 		if err != nil || u.Scheme != "https" {
 			continue
 		}
-		rank := 16
-		if isApple {
-			rank = 180
-		}
-		if sizes == "any" {
-			rank = 1000 // scalable (SVG)
-		} else if w, _, ok := strings.Cut(sizes, "x"); ok {
-			if n, err := strconv.Atoi(w); err == nil {
-				rank = n
-			}
-		}
-		links = append(links, link{u.String(), rank})
+		links = append(links, link{u.String(), rankOf(isApple, sizes)})
 	}
 	// Stable, best first.
 	for i := 1; i < len(links); i++ {
@@ -235,6 +255,23 @@ func IconLinks(page []byte, base *url.URL) []string {
 		out[i] = l.href
 	}
 	return out
+}
+
+// rankOf orders icons: by their declared size, apple-touch-icon (usually
+// 180 px) before plain ones, scalable ones first.
+func rankOf(isApple bool, sizes string) int {
+	rank := 16
+	if isApple {
+		rank = 180
+	}
+	if sizes == "any" {
+		rank = 1000 // scalable (SVG)
+	} else if w, _, ok := strings.Cut(sizes, "x"); ok {
+		if n, err := strconv.Atoi(w); err == nil {
+			rank = n
+		}
+	}
+	return rank
 }
 
 // imageType sniffs the bytes; what the site's Content-Type says doesn't

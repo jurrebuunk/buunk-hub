@@ -1,7 +1,9 @@
 package favicon
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
@@ -9,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,6 +77,21 @@ func TestDeclaredIcon(t *testing.T) {
 	c.Get(context.Background(), srv.URL)
 	if *hits != before {
 		t.Error("not cached")
+	}
+}
+
+// Like Cypht: a page larger than maxPage whose icon is inline (a data:
+// URI in its head), and /favicon.ico that is the page again.
+func TestInlineIconBigPage(t *testing.T) {
+	head := `<html><head><link rel="icon" type="image/png" href="data:image/png;base64,` +
+		base64.StdEncoding.EncodeToString(png) + `"></head><body>`
+	big := head + strings.Repeat("x", maxPage+1000) + "</body></html>"
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(big)) })
+	c, srv, _ := newCache(t, mux)
+	icon, err := c.Get(context.Background(), srv.URL)
+	if err != nil || icon.Type != "image/png" || !bytes.Equal(icon.Data, png) {
+		t.Fatalf("got %q %v", icon.Type, err)
 	}
 }
 
