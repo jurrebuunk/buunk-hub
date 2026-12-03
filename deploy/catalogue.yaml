@@ -48,3 +48,14 @@ apps:
       nl: Bewaakt systemen en waarschuwt alleen als het ertoe doet.
     roles: [brainstem/brainstem-admin, brainstem/brainstem-operator, brainstem/brainstem-viewer]
     internal: true
+
+  # Read-only kanban board of every Hermes agent (hgd1-hermes deploy/board).
+  - id: kanban
+    name: Agent board
+    url: https://kanban.buunk.org
+    icon: view_kanban
+    description:
+      en: What every agent is working on.
+      nl: Waar elke agent mee bezig is.
+    roles: [hermes-board/hermes-board-admin]
+    internal: true
