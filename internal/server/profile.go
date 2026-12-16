@@ -21,6 +21,7 @@ type Account interface {
 	Profile(ctx context.Context, sub string) (kcadmin.Profile, error)
 	SetProfile(ctx context.Context, sub string, p kcadmin.Profile) (emailChanged bool, err error)
 	Groups(ctx context.Context, sub string) ([]string, error)
+	Authenticators(ctx context.Context, sub string) ([]kcadmin.Authenticator, error)
 }
 
 // Users is what the hub keeps of a person itself (auth.PGStore).
@@ -114,6 +115,18 @@ func (a *profileAPI) set(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"name": name, "email": email, "emailChanged": changed, "mailFailed": mailFailed})
+}
+
+// security answers the person's sign-in methods for Settings > Security:
+// for now their authenticator apps.
+func (a *profileAPI) security(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	otp, err := a.account.Authenticators(r.Context(), id.User.Sub)
+	if err != nil {
+		a.fail(w, "read authenticators", err)
+		return
+	}
+	writeJSON(w, map[string]any{"authenticators": otp})
 }
 
 func (a *profileAPI) welcomed(w http.ResponseWriter, r *http.Request) {

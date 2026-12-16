@@ -101,7 +101,7 @@ export function App() {
             <PageView m={m} id={openPage} pages={state.pages} setPages={(pages) => setState({ ...state, pages })} />
           ) : path === "/warp" ? (
             <WarpGuide m={m} apps={state.apps} reach={reach} recheck={recheck} />
-          ) : path === "/settings" || path === "/settings/start" ? (
+          ) : path === "/settings" || path === "/settings/start" || path === "/settings/security" ? (
             <Settings me={state.me} m={m} path={path} setMe={(me) => setState({ ...state, me })} />
           ) : (
             <Home

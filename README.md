@@ -60,6 +60,13 @@ confidential client `hub` and keeps the tokens; the browser only gets an
   be reached, the session keeps its roles and tries again later.
 - Signing out (`POST /auth/logout`) deletes the session, revokes the
   offline token, ends the Keycloak session, and lands on `/auth/signed-out`.
+- Authenticator apps (Settings > Security): the hub only lists them, through
+  the admin API. Adding or removing one is Keycloak's own page, started with
+  `GET /auth/account-action?do=otp-setup` (or `do=otp-remove&credential=<id>`),
+  which signs in again with `kc_action` (application-initiated action) and
+  comes back to `/settings/security?action=…&status=…`. So the secret never
+  passes the hub, and Keycloak asks for the password again first. The new
+  session replaces the browser's old one, whose offline token is revoked.
 - Every request other than `GET`/`HEAD`/`OPTIONS` must carry an `Origin`
   equal to `HUB_PUBLIC_URL` (with `SameSite=Lax` cookies, that stops CSRF).
 

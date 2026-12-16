@@ -25,11 +25,17 @@ import { AccountCard } from "./Profile";
 import { errorText, usePicture } from "./usePicture";
 import { Link } from "./router";
 import { Picture } from "./Shell";
+import { Security } from "./Security";
 
 // Settings (designs: Settings, SettingsLinks): only the person's own things.
 
 export function Settings({ me, m, path, setMe }: { me: Me; m: Messages; path: string; setMe: (me: Me) => void }) {
-  const onStart = path === "/settings/start";
+  const tab = path === "/settings/start" ? "start" : path === "/settings/security" ? "security" : "profile";
+  const tabs = [
+    { id: "profile", href: "/settings", label: m.tabProfile },
+    { id: "start", href: "/settings/start", label: m.tabStart },
+    { id: "security", href: "/settings/security", label: m.tabSecurity },
+  ];
   return (
     <>
       <header style={{ display: "flex", flexDirection: "column", gap: 4 }}>
@@ -37,15 +43,14 @@ export function Settings({ me, m, path, setMe }: { me: Me; m: Messages; path: st
         <p className="fw-t-body fw-t-muted">{m.settingsIntro}</p>
       </header>
       <nav className="fw-tabs" aria-label={m.settingsSections}>
-        <Link className={onStart ? "fw-tab" : "fw-tab is-active"} href="/settings" aria-current={onStart ? undefined : "page"}>
-          {m.tabProfile}
-        </Link>
-        <Link className={onStart ? "fw-tab is-active" : "fw-tab"} href="/settings/start" aria-current={onStart ? "page" : undefined}>
-          {m.tabStart}
-        </Link>
+        {tabs.map((t) => (
+          <Link key={t.id} className={tab === t.id ? "fw-tab is-active" : "fw-tab"} href={t.href} aria-current={tab === t.id ? "page" : undefined}>
+            {t.label}
+          </Link>
+        ))}
       </nav>
       <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 760 }}>
-        {onStart ? <StartSettings m={m} /> : <Profile me={me} m={m} setMe={setMe} />}
+        {tab === "start" ? <StartSettings m={m} /> : tab === "security" ? <Security m={m} /> : <Profile me={me} m={m} setMe={setMe} />}
       </div>
     </>
   );

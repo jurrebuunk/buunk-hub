@@ -631,3 +631,72 @@ func TestSealPurpose(t *testing.T) {
 		t.Errorf("open: %q %v", got, err)
 	}
 }
+
+// Account actions (authenticator apps): the hub only starts Keycloak's own
+// action and comes back to Settings > Security with its outcome.
+func TestAccountAction(t *testing.T) {
+	x := newHub(t)
+	const credID = "0b8f5d0e-7c1a-4b6e-9f00-1234567890ab"
+
+	// Signed out: sign in first, then come back to Security.
+	resp := x.do("GET", "/auth/account-action?do=otp-setup", nil, nil)
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/auth/login?next=%2Fsettings%2Fsecurity" {
+		t.Errorf("signed out: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	old := x.signIn("ann", "/")
+	for _, bad := range []string{"do=nothing", "do=otp-remove", "do=otp-remove&credential=../users",
+		"do=otp-remove&credential=" + credID + "x", "do=CONFIGURE_TOTP"} {
+		if resp := x.do("GET", "/auth/account-action?"+bad, []*http.Cookie{old}, nil); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: %d, want 400", bad, resp.StatusCode)
+		}
+	}
+
+	for _, tc := range []struct{ query, kcAction, status, want string }{
+		{"do=otp-setup", "CONFIGURE_TOTP", "success", "success"},
+		{"do=otp-remove&credential=" + credID, "delete_credential:" + credID, "cancelled", "cancelled"},
+		{"do=otp-setup", "CONFIGURE_TOTP", "<script>", "error"},
+	} {
+		start := x.do("GET", "/auth/account-action?"+tc.query, []*http.Cookie{old}, nil)
+		loc, _ := url.Parse(start.Header.Get("Location"))
+		if start.StatusCode != http.StatusFound || loc.Query().Get("kc_action") != tc.kcAction {
+			t.Fatalf("%s: %d kc_action %q", tc.query, start.StatusCode, loc.Query().Get("kc_action"))
+		}
+		state, code := x.idp.authorize(start.Header.Get("Location"), "ann")
+		cb := x.do("GET", "/auth/callback?"+url.Values{"state": {state}, "code": {code}, "kc_action_status": {tc.status}}.Encode(),
+			[]*http.Cookie{cookie(start, "__Host-hub_login"), old}, nil)
+		do := url.Values{}
+		do.Set("action", strings.SplitN(tc.query, "&", 2)[0][3:])
+		do.Set("status", tc.want)
+		if want := "/settings/security?" + do.Encode(); cb.StatusCode != http.StatusFound || cb.Header.Get("Location") != want {
+			t.Errorf("%s back to %d %q, want %q", tc.query, cb.StatusCode, cb.Header.Get("Location"), want)
+		}
+		// The new session replaces the old one, whose offline token is revoked.
+		next := cookie(cb, "__Host-hub_session")
+		if next == nil {
+			t.Fatal("no new session")
+		}
+		if _, resp := x.identity(old); resp.StatusCode != http.StatusFound {
+			t.Errorf("old session still works: %d", resp.StatusCode)
+		}
+		if x.store.count() != 1 {
+			t.Errorf("%d sessions, want 1", x.store.count())
+		}
+		old = next
+	}
+	if len(x.idp.revoked) != 3 {
+		t.Errorf("revoked %v, want the 3 replaced sessions", x.idp.revoked)
+	}
+
+	// Keycloak refusing the action keeps the person signed in.
+	start := x.do("GET", "/auth/account-action?do=otp-setup", []*http.Cookie{old}, nil)
+	state, _ := x.idp.authorize(start.Header.Get("Location"), "ann")
+	cb := x.do("GET", "/auth/callback?"+url.Values{"state": {state}, "error": {"access_denied"}}.Encode(),
+		[]*http.Cookie{cookie(start, "__Host-hub_login"), old}, nil)
+	if cb.Header.Get("Location") != "/settings/security?action=otp-setup&status=error" {
+		t.Errorf("refused action went to %q", cb.Header.Get("Location"))
+	}
+	if _, resp := x.identity(old); resp.StatusCode != http.StatusOK {
+		t.Errorf("session after refused action: %d", resp.StatusCode)
+	}
+}

@@ -173,6 +173,10 @@ func (f *fakeAccount) Groups(_ context.Context, sub string) ([]string, error) {
 	f.subs = append(f.subs, sub)
 	return []string{"family"}, nil
 }
+func (f *fakeAccount) Authenticators(_ context.Context, sub string) ([]kcadmin.Authenticator, error) {
+	f.subs = append(f.subs, sub)
+	return []kcadmin.Authenticator{{ID: "c1", Label: "Watch", Created: 1700000000000}}, nil
+}
 
 // fakeUsers keeps one person's hub-side settings.
 type fakeUsers struct {
@@ -515,6 +519,10 @@ func TestProfileAPI(t *testing.T) {
 	rec := do(h, "GET", "/api/me/profile", "", nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"groups":["family"]`) {
 		t.Errorf("get: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = do(h, "GET", "/api/me/security", "", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"authenticators":[{"id":"c1","label":"Watch","created":1700000000000}]`) {
+		t.Errorf("security: %d %s", rec.Code, rec.Body.String())
 	}
 	for _, tc := range []struct {
 		body string

@@ -89,6 +89,7 @@ func New(d Deps) http.Handler {
 	pa := &profileAPI{account: d.Account, users: d.Users, fail: api.fail, log: d.Log}
 	mux.Handle("GET /api/me/profile", a.Require(http.HandlerFunc(pa.get)))
 	mux.Handle("PUT /api/me/profile", a.Require(http.HandlerFunc(pa.set)))
+	mux.Handle("GET /api/me/security", a.Require(http.HandlerFunc(pa.security)))
 	mux.Handle("POST /api/me/welcomed", a.Require(http.HandlerFunc(pa.welcomed)))
 	mux.Handle("GET /api/start/style", a.Require(http.HandlerFunc(pa.getStyle)))
 	mux.Handle("PUT /api/start/style", a.Require(http.HandlerFunc(pa.setStyle)))

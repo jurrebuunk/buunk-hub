@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -129,6 +130,7 @@ func New(ctx context.Context, cfg Config) (*Auth, error) {
 func (a *Auth) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/login", a.login)
 	mux.HandleFunc("GET /auth/callback", a.callback)
+	mux.HandleFunc("GET /auth/account-action", a.accountAction)
 	mux.HandleFunc("POST /auth/logout", a.logout)
 	mux.HandleFunc("GET /auth/signed-out", a.signedOut)
 }
@@ -136,25 +138,82 @@ func (a *Auth) Routes(mux *http.ServeMux) {
 // loginState is what the browser carries, sealed, from /auth/login to
 // /auth/callback: it ties the callback to the browser that started it.
 type loginState struct {
-	State    string    `json:"s"`
-	Nonce    string    `json:"n"`
-	Verifier string    `json:"v"`
-	Next     string    `json:"next"`
-	Expires  time.Time `json:"exp"`
+	State    string `json:"s"`
+	Nonce    string `json:"n"`
+	Verifier string `json:"v"`
+	Next     string `json:"next"`
+	// Action is the account action (accountActions) this sign-in asked
+	// Keycloak to run; "" for a plain sign-in.
+	Action  string    `json:"a,omitempty"`
+	Expires time.Time `json:"exp"`
 }
 
 func (a *Auth) login(w http.ResponseWriter, r *http.Request) {
+	a.startLogin(w, r, safeNext(r.URL.Query().Get("next")), "", "")
+}
+
+// startLogin sends the browser to Keycloak. kcAction, when set, is a
+// Keycloak application-initiated action that runs as part of the sign-in.
+func (a *Auth) startLogin(w http.ResponseWriter, r *http.Request, next, action, kcAction string) {
 	ls := loginState{
 		State:    randomString(),
 		Nonce:    randomString(),
 		Verifier: oauth2.GenerateVerifier(),
-		Next:     safeNext(r.URL.Query().Get("next")),
+		Next:     next,
+		Action:   action,
 		Expires:  a.now().Add(loginTTL),
 	}
 	plain, _ := json.Marshal(ls)
 	a.setCookie(w, a.loginCookie, base64.RawURLEncoding.EncodeToString(a.seal.seal(purposeLogin, plain)), loginTTL)
-	http.Redirect(w, r, a.oauth.AuthCodeURL(ls.State,
-		oidc.Nonce(ls.Nonce), oauth2.S256ChallengeOption(ls.Verifier)), http.StatusFound)
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(ls.Nonce), oauth2.S256ChallengeOption(ls.Verifier)}
+	if kcAction != "" {
+		opts = append(opts, oauth2.SetAuthURLParam("kc_action", kcAction))
+	}
+	http.Redirect(w, r, a.oauth.AuthCodeURL(ls.State, opts...), http.StatusFound)
+}
+
+// The account actions the hub can start, run by Keycloak itself on its
+// own pages (application-initiated actions): the secret of an
+// authenticator app is only ever between Keycloak and the person, and
+// Keycloak asks for the password again first when the last sign-in is
+// older than a few minutes. securityPage is where they come back to.
+const securityPage = "/settings/security"
+
+var credentialID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// accountAction starts one of the account actions for the signed-in
+// person: do=otp-setup adds an authenticator app, do=otp-remove with
+// credential=<id> removes one (Keycloak checks it is theirs and asks to
+// confirm). A GET is enough: it only leads to Keycloak's own page, where
+// the person decides.
+func (a *Auth) accountAction(w http.ResponseWriter, r *http.Request) {
+	if _, _, err := a.session(r); err != nil {
+		http.Redirect(w, r, "/auth/login?"+url.Values{"next": {securityPage}}.Encode(), http.StatusFound)
+		return
+	}
+	q := r.URL.Query()
+	var kcAction string
+	switch do := q.Get("do"); {
+	case do == "otp-setup":
+		kcAction = "CONFIGURE_TOTP"
+	case do == "otp-remove" && credentialID.MatchString(q.Get("credential")):
+		kcAction = "delete_credential:" + q.Get("credential")
+	default:
+		http.Error(w, "unknown account action", http.StatusBadRequest)
+		return
+	}
+	a.startLogin(w, r, securityPage, q.Get("do"), kcAction)
+}
+
+// actionResult is where an account action comes back to, with what
+// Keycloak says happened: success, cancelled or error.
+func actionResult(ls loginState, status string) string {
+	switch status {
+	case "success", "cancelled", "error":
+	default:
+		status = "error"
+	}
+	return ls.Next + "?" + url.Values{"action": {ls.Action}, "status": {status}}.Encode()
 }
 
 func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
@@ -171,6 +230,12 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e := q.Get("error"); e != "" {
+		if ls.Action != "" {
+			// The action failed, the person is still signed in to the hub.
+			a.cfg.Log.Warn("account action refused", "action", ls.Action, "err", e, "description", q.Get("error_description"))
+			http.Redirect(w, r, actionResult(ls, "error"), http.StatusFound)
+			return
+		}
 		a.fail(w, r, "keycloak", fmt.Errorf("%s: %s", e, q.Get("error_description")))
 		return
 	}
@@ -210,9 +275,26 @@ func (a *Auth) callback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	// A sign-in in a browser that already had a session (an account
+	// action, or signing in again) replaces it, so the old offline token
+	// doesn't linger for 30 days.
+	if old, _, err := a.session(r); err == nil {
+		if err := a.cfg.Store.DeleteSession(r.Context(), old.ID); err != nil {
+			a.cfg.Log.Warn("delete replaced session", "err", err)
+		}
+		if rt, err := a.seal.open(purposeRefreshToken, old.RefreshToken); err == nil {
+			a.revoke(r.Context(), string(rt))
+		}
+	}
 	a.setCookie(w, a.sessionCookie, value, sessionTTL)
-	a.cfg.Log.Info("signed in", "sub", c.Subject)
-	http.Redirect(w, r, ls.Next, http.StatusFound)
+	next := ls.Next
+	if ls.Action != "" {
+		next = actionResult(ls, q.Get("kc_action_status"))
+		a.cfg.Log.Info("account action", "sub", c.Subject, "action", ls.Action, "status", q.Get("kc_action_status"))
+	} else {
+		a.cfg.Log.Info("signed in", "sub", c.Subject)
+	}
+	http.Redirect(w, r, next, http.StatusFound)
 }
 
 func (a *Auth) readLoginCookie(r *http.Request) (loginState, error) {

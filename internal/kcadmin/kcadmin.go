@@ -166,3 +166,35 @@ func (c *Client) do(ctx context.Context, method, u string, body, out any) error 
 	}
 	return nil
 }
+
+// Authenticator is one authenticator app (OTP credential) on a person's
+// account. Only what the hub shows: never the secret, which the admin API
+// doesn't give out anyway.
+type Authenticator struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	// Created is when it was set up, in Unix milliseconds.
+	Created int64 `json:"created"`
+}
+
+// Authenticators lists the person's authenticator apps. Adding and
+// removing them is done by the person on Keycloak's own pages
+// (auth.accountAction), not here.
+func (c *Client) Authenticators(ctx context.Context, sub string) ([]Authenticator, error) {
+	var creds []struct {
+		ID          string `json:"id"`
+		Type        string `json:"type"`
+		UserLabel   string `json:"userLabel"`
+		CreatedDate int64  `json:"createdDate"`
+	}
+	if err := c.do(ctx, http.MethodGet, c.userURL(sub)+"/credentials", nil, &creds); err != nil {
+		return nil, err
+	}
+	out := []Authenticator{}
+	for _, cr := range creds {
+		if cr.Type == "otp" {
+			out = append(out, Authenticator{cr.ID, cr.UserLabel, cr.CreatedDate})
+		}
+	}
+	return out, nil
+}
